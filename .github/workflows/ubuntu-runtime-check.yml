@@ -1,0 +1,65 @@
+name: Ubuntu runner security evaluation
+on:
+  push:
+    branches: [codex/runner-security-review]
+    paths: [.github/workflows/ubuntu-runtime-check.yml]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - minor: '3.12'
+            version: '3.12.16'
+            digest: 7e1adaea26c959d13aa1120be1ae62a1ea1bb52adcb382679fffe9217e22adff
+          - minor: '3.13'
+            version: '3.13.18'
+            digest: b56ceb4fc1d8f0c49b7bd4dc91cd176bad7b86a88b9fc509bae6b10b3ee36692
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build pinned Ubuntu prototype
+        env:
+          PY_VER: ${{ matrix.version }}
+          PY_HASH: ${{ matrix.digest }}
+          PY_MINOR: ${{ matrix.minor }}
+        run: |
+          context="$RUNNER_TEMP/runner-context"
+          mkdir "$context"
+          curl -fsSL --retry 3 --max-time 100 "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-${PY_VER}%2B20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz" -o "$context/python.tar.gz"
+          (cd "$context" && printf '%s  python.tar.gz\n' "$PY_HASH" | sha256sum -c)
+          cp runner/build-requirements.txt runner/run.py "$context/"
+          cat > "$context/Dockerfile" <<'DOCKERFILE'
+          FROM docker.io/library/ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+          ARG PY_MINOR
+          LABEL org.breakguard.python=${PY_MINOR}
+          ENV PATH=/opt/python/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+          RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+          ADD python.tar.gz /opt/
+          COPY build-requirements.txt run.py /opt/breakguard/
+          RUN python -m pip install --no-cache-dir --require-hashes -r /opt/breakguard/build-requirements.txt
+          USER 10001:10001
+          ENTRYPOINT ["python", "/opt/breakguard/run.py"]
+          DOCKERFILE
+          docker build --build-arg "PY_MINOR=$PY_MINOR" -t breakguard-runner:ubuntu-check "$context"
+      - name: Run the release security gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: breakguard-runner:ubuntu-check
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: ubuntu-vulnerabilities.json
+          exit-code: '1'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ubuntu-${{ matrix.minor }}
+          path: ubuntu-vulnerabilities.json
+          if-no-files-found: error
