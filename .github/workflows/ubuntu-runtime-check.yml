@@ -46,13 +46,6 @@ jobs:
           ENTRYPOINT ["python", "/opt/breakguard/run.py"]
           DOCKERFILE
           docker build --build-arg "PY_MINOR=$PY_MINOR" -t breakguard-runner:ubuntu-check "$context"
-      - name: Inspect Python inventory in the final filesystem
-        run: |
-          docker run --rm --network none --entrypoint bash breakguard-runner:ubuntu-check -c '
-            find /opt/python -type f \( -iname "*sbom*" -o -iname "*.spdx*" -o -iname "*cyclonedx*" -o -iname "*.whl" \)
-            grep -rlE "setuptools[@:/_-]70\.3\.0" /opt/python --include="*.json" --include="*.xml" || test "$?" -eq 1
-            python -m pip show setuptools
-          '
       - name: Run the release security gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
@@ -64,6 +57,31 @@ jobs:
           format: json
           output: ubuntu-vulnerabilities.json
           exit-code: '1'
+      - name: Verify the reported setuptools entry against installed files
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm --network none --read-only --entrypoint python breakguard-runner:ubuntu-check -c '
+          import importlib.metadata, importlib.util, json, pathlib
+          found = {d.version for d in importlib.metadata.distributions() if d.metadata["Name"].lower() == "setuptools"}
+          assert found == {"84.2.1"}, found
+          import pip
+          vendor = pathlib.Path(pip.__file__).parent / "_vendor"
+          assert not (vendor / "setuptools").exists()
+          assert not (vendor / "setuptools.py").exists()
+          bom = json.loads((vendor / "bom.cdx.json").read_text())
+          matches = [c for c in bom["components"] if c.get("name") == "setuptools" and c.get("version") == "70.3.0"]
+          assert matches, "expected the build component in the pip SBOM"
+          print(json.dumps(matches))
+          '
+          python3 - <<'PY'
+          import json
+          with open("ubuntu-vulnerabilities.json") as stream:
+              report = json.load(stream)
+          matches = [v for r in report["Results"] for v in r.get("Vulnerabilities", [])]
+          assert len(matches) == 1, [v["VulnerabilityID"] for v in matches]
+          assert (matches[0]["VulnerabilityID"], matches[0]["PkgName"], matches[0]["InstalledVersion"]) == ("CVE-2025-47273", "setuptools", "70.3.0")
+          print("The sole finding refers to setuptools metadata; the installed package is 84.2.1.")
+          PY
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
