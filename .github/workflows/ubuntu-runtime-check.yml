@@ -47,31 +47,10 @@ jobs:
           run-id: 46267732171
           name: archive-linux-${{ matrix.arch }}
           path: dist
-      - name: Build pinned Ubuntu prototype
+      - name: Build exact candidate Dockerfile
         env:
-          PY_ARCH: ${{ matrix.target }}
-          PY_VER: ${{ matrix.version }}
-          PY_HASH: ${{ matrix.digest }}
           PY_MINOR: ${{ matrix.minor }}
-        run: |
-          context="$RUNNER_TEMP/runner-context"
-          mkdir "$context"
-          curl -fsSL --retry 3 --max-time 100 "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-${PY_VER}%2B20261124-${PY_ARCH}-unknown-linux-gnu-install_only_stripped.tar.gz" -o "$context/python.tar.gz"
-          (cd "$context" && printf '%s  python.tar.gz\n' "$PY_HASH" | sha256sum -c)
-          cp runner/build-requirements.txt runner/run.py "$context/"
-          cat > "$context/Dockerfile" <<'DOCKERFILE'
-          FROM docker.io/library/ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
-          ARG PY_MINOR
-          LABEL org.breakguard.python=${PY_MINOR}
-          ENV PATH=/opt/python/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
-          RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
-          ADD python.tar.gz /opt/
-          COPY build-requirements.txt run.py /opt/breakguard/
-          RUN python -m pip install --no-cache-dir --require-hashes -r /opt/breakguard/build-requirements.txt
-          USER 10001:10001
-          ENTRYPOINT ["python", "/opt/breakguard/run.py"]
-          DOCKERFILE
-          docker build --build-arg "PY_MINOR=$PY_MINOR" -t breakguard-runner:ubuntu-check "$context"
+        run: docker build --file runner/Dockerfile.ubuntu --build-arg "PYTHON_MINOR=$PY_MINOR" -t breakguard-runner:ubuntu-check runner
       - name: Check packaged regression and Python mismatch
         env:
           PY_MINOR: ${{ matrix.minor }}
