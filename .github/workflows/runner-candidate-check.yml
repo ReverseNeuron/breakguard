@@ -1,0 +1,35 @@
+name: Native runner candidate check
+on:
+  push:
+    branches: [codex/runner-security-review]
+    paths: [.github/workflows/runner-candidate-check.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixture:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a848a4ad7c35a8d8114f69f91d776d7ebef0c55c
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46267732171
+          name: archive-linux-${{ matrix.arch }}
+          path: dist
+      - name: Run packaged comparison on both pinned Python images
+        env:
+          VERSION: 0.1.0-rc.1
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/publish-runners.sh --dry-run
