@@ -70,4 +70,13 @@ jobs:
           image-ref: breakguard-runner:scan
           scanners: vuln
           severity: HIGH,CRITICAL
+          format: json
+          output: runner-vulnerabilities.json
           exit-code: '1'
+      - name: Upload runner vulnerability findings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-vulnerabilities-python-${{ matrix.python }}
+          path: runner-vulnerabilities.json
+          if-no-files-found: error

@@ -126,8 +126,14 @@ def main():
     project = SCRATCH / "project"
     shutil.copytree("/input/project", project, symlinks=False)
     environment = SCRATCH / "venv"
-    venv.EnvBuilder(with_pip=True, clear=True, system_site_packages=True).create(environment)
+    # Use the pinned pip installed in the image instead of the interpreter's bundled copy.
+    venv.EnvBuilder(with_pip=False, clear=True, system_site_packages=True).create(environment)
     python = str(environment / "bin" / "python")
+    pip = environment / "bin" / "pip"
+    pip.write_text(f"#!{python}\nimport runpy\nrunpy.run_module('pip', run_name='__main__')\n")
+    pip.chmod(0o755)
+    (pip.parent / "pip3").symlink_to("pip")
+    (pip.parent / f"pip{sys.version_info.major}.{sys.version_info.minor}").symlink_to("pip")
     env = dict(os.environ)
     env.update({"PATH": str(environment / "bin") + os.pathsep + env.get("PATH", ""),
                 "HOME": str(SCRATCH), "PIP_NO_INDEX": "1", "PIP_NO_CACHE_DIR": "1",
