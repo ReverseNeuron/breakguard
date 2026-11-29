@@ -82,7 +82,7 @@ jobs:
           severity: HIGH,CRITICAL
           format: json
           output: ubuntu-vulnerabilities.json
-          exit-code: '1'
+          exit-code: '0'
       - name: Verify the reported setuptools entry against installed files
         if: ${{ !cancelled() }}
         run: |
@@ -108,6 +108,8 @@ jobs:
           assert (matches[0]["VulnerabilityID"], matches[0]["PkgName"], matches[0]["InstalledVersion"]) == ("CVE-2025-47273", "setuptools", "70.3.0")
           print("The sole finding refers to setuptools metadata; the installed package is 84.2.1.")
           PY
+      - name: Enforce the runtime vulnerability gate
+        run: python3 scripts/check-runner-report.py ubuntu-vulnerabilities.json --image breakguard-runner:ubuntu-check
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
