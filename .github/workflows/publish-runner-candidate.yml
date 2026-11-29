@@ -1,0 +1,153 @@
+name: Publish verified candidate runner digests
+on:
+  push:
+    branches: [codex/runner-security-review]
+    paths: [.github/workflows/publish-runner-candidate.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-runner-candidate-0.1.0-rc.1
+  cancel-in-progress: false
+env:
+  VERSION: 0.1.0-rc.1
+  SOURCE: 4792dbcb6e77ac704ce7c0b4aa3ce160f5bf11a4
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify candidate gates at the exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in 46269894650 46269894663 46269894646; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$SOURCE"
+            result=
+            for attempt in {1..30}; do
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // ""')
+              if [[ -n "$result" ]]; then break; fi
+              sleep 10
+            done
+            test "$result" = success
+          done
+
+  publish:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46269894646
+          name: archive-linux-${{ matrix.arch }}
+          path: dist
+      - name: Build and exercise the exact images
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/publish-runners.sh --dry-run
+      - name: Scan the Python 3.12 image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: breakguard-runner-release-check:0.1.0-rc.1-py3.12-${{ matrix.arch }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: scan-3.12.json
+          exit-code: '0'
+      - name: Scan the Python 3.13 image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: breakguard-runner-release-check:0.1.0-rc.1-py3.13-${{ matrix.arch }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: scan-3.13.json
+          exit-code: '0'
+      - name: Enforce scan results on the exact images
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          for minor in 3.12 3.13; do
+            python3 scripts/check-runner-report.py "scan-$minor.json" --image "breakguard-runner-release-check:$VERSION-py$minor-$ARCH"
+          done
+      - name: Publish and verify digest references
+        env:
+          ARCH: ${{ matrix.arch }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p runner-records
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}-runner"
+          for minor in 3.12 3.13; do
+            suffix="$VERSION-py$minor-$ARCH"
+            source="breakguard-runner-release-check:$suffix"
+            image_id=$(docker image inspect --format '{{.Id}}' "$source")
+            tag="$repository:$suffix"
+            if docker manifest inspect "$tag" >/dev/null 2>&1; then
+              echo "Candidate tag already exists: $tag" >&2
+              exit 1
+            fi
+            docker tag "$source" "$tag"
+            docker push "$tag" | tee "$RUNNER_TEMP/push.log"
+            digest=$(awk '/ digest: sha256:[a-f0-9]+ size: / {print $3}' "$RUNNER_TEMP/push.log")
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            reference="$repository@$digest"
+            docker pull "$reference"
+            test "$(docker image inspect --format '{{.Id}}' "$reference")" = "$image_id"
+            jq -n --arg python "$minor" --arg arch "$ARCH" --arg reference "$reference" --arg image_id "$image_id" --arg git_commit "$SOURCE" '{python:$python,arch:$arch,reference:$reference,image_id:$image_id,git_commit:$git_commit}' > "runner-records/$minor-$ARCH.json"
+          done
+          docker logout ghcr.io
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-digests-${{ matrix.arch }}
+          path: runner-records/*.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: exact-runner-security-${{ matrix.arch }}
+          path: scan-*.json
+
+  manifest:
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: runner-digests-*
+          merge-multiple: true
+          path: runner-records
+      - name: Assemble runner manifest
+        run: |
+          python3 scripts/release-runner-manifest.py "$VERSION" runner-records runner-manifest.json
+          cat runner-manifest.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-manifest
+          path: runner-manifest.json
+          if-no-files-found: error
