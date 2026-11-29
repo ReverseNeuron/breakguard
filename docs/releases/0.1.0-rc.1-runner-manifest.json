@@ -1,0 +1,27 @@
+{
+  "cli_version": "0.1.0-rc.1",
+  "git_commit": "4792dbcb6e77ac704ce7c0b4aa3ce160f5bf11a4",
+  "protocol": "1.1",
+  "runners": {
+    "3.12": {
+      "amd64": {
+        "image_id": "sha256:7d082bf5f2a3672a51eeb6cc494e18de9371b32eb4bf6d95d362b96d83b34e88",
+        "reference": "ghcr.io/reverseneuron/breakguard-runner@sha256:89b9d253b97eadacc63fa117638f0bfce654ed57d68147cc2250d053ce38c2a4"
+      },
+      "arm64": {
+        "image_id": "sha256:36c92d9dfed93bbea33cc24055645376fb425e7bf0493f94af5e185a3fe680e8",
+        "reference": "ghcr.io/reverseneuron/breakguard-runner@sha256:0133e692b6d024efb9987b1b8ada89b523dc333c67d2a4ced76047762efa7257"
+      }
+    },
+    "3.13": {
+      "amd64": {
+        "image_id": "sha256:7affff219557914419b5c8e0beb859e10e780740d50cc160cdf08e27014a314c",
+        "reference": "ghcr.io/reverseneuron/breakguard-runner@sha256:978097ae030ba0abfffb92360fc917c171a731d5ce6501932440a4f23a42eb3b"
+      },
+      "arm64": {
+        "image_id": "sha256:8f34dfe00b464a8b0b7166cd945c12024ff5feb459e5b81993eb74d0324f2aa2",
+        "reference": "ghcr.io/reverseneuron/breakguard-runner@sha256:1da0c48bc532de47a0e62b3a3ddfd748f326f30e65a739a253ad58a4a43deff8"
+      }
+    }
+  }
+}
