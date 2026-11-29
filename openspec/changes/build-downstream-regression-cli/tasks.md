@@ -45,13 +45,13 @@
 ## 4. Milestone 4 — production release readiness
 
 - [x] 4.1 Add repository-wide format/lint, Go unit/race, Rust unit/property/fuzz smoke, protocol/schema, Docker integration, and end-to-end CI jobs; verify the full matrix passes from a clean checkout.
-- [ ] 4.2 Add dependency, license, secret, and runner-image vulnerability scanning with reviewable thresholds; verify seeded bad-dependency/secret fixtures trip the intended gates.
-- [ ] 4.3 Build paired Go/Rust archives for Linux AMD64/ARM64, macOS AMD64/ARM64, and Windows AMD64; verify each archive contains compatible binaries and both packaged executables launch on a matching CI runner or documented equivalent environment before publication.
-- [ ] 4.4 Publish pinned Linux runner image digests and a release manifest relating CLI, engine protocol, and runner versions; verify mismatch rejection and full Docker fixture execution on Linux-container-capable hosts.
-- [ ] 4.5 Create automated semantic-version release workflow with immutable tags, SHA-256 checksums, SBOM/provenance, and downloadable archives; verify a dry-run release reproduces archives and all checksums pass.
+- [x] 4.2 Add dependency, license, secret, and runner-image vulnerability scanning with reviewable thresholds; verify seeded bad-dependency/secret fixtures trip the intended gates.
+- [x] 4.3 Build paired Go/Rust archives for Linux AMD64/ARM64, macOS AMD64/ARM64, and Windows AMD64; verify each archive contains compatible binaries and both packaged executables launch on a matching CI runner or documented equivalent environment before publication.
+- [x] 4.4 Publish pinned Linux runner image digests and a release manifest relating CLI, engine protocol, and runner versions; verify mismatch rejection and full Docker fixture execution on Linux-container-capable hosts.
+- [x] 4.5 Create automated semantic-version release workflow with immutable tags, SHA-256 checksums, SBOM/provenance, and downloadable archives; verify a dry-run release reproduces archives and all checksums pass.
 - [x] 4.6 Add Apache-2.0 LICENSE and applicable NOTICE/header handling; verify repository license scanning and release archive contents.
 - [x] 4.7 Publish truthful README, architecture guide, configuration reference, contributing guide, security policy, code of conduct, changelog, examples, issue templates, and pull request template; verify links, clean-checkout setup, and all documented commands.
-- [ ] 4.8 Run a release-candidate review over supported platforms, real fixtures, threat model, limits, protocol compatibility, and rollback instructions; verify signed review checklist and no unresolved release-blocking findings.
+- [x] 4.8 Run a release-candidate review over supported platforms, real fixtures, threat model, limits, protocol compatibility, and rollback instructions; verify signed review checklist and no unresolved release-blocking findings.
 
 **Acceptance:** All five paired CLI archives launch, compatible Linux-container hosts pass the real regression fixture, artifacts verify by checksum, and CI can produce an immutable versioned release without manual binary assembly.
 
