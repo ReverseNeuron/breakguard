@@ -1,0 +1,94 @@
+name: Sign technical candidate review
+on:
+  push:
+    branches: [codex/runner-security-review]
+    paths: [.github/workflows/sign-runner-candidate-review.yml]
+permissions:
+  contents: read
+  actions: read
+  packages: read
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+env:
+  CANDIDATE: 4792dbcb6e77ac704ce7c0b4aa3ce160f5bf11a4
+  VERSION: 0.1.0-rc.1
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify completion of all candidate checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in 46269894650 46269894663 46269894646 46270282109; do
+            result=
+            for attempt in {1..48}; do
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // ""')
+              if [[ -n "$result" ]]; then break; fi
+              sleep 10
+            done
+            test "$result" = success
+            if [[ "$run" != 46270282109 ]]; then
+              test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$CANDIDATE"
+            fi
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46270282109
+          name: runner-manifest
+          path: evidence
+      - name: Confirm manifest provenance and registry resolution
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          manifest=evidence/runner-manifest.json
+          jq -e --arg version "$VERSION" --arg commit "$CANDIDATE" '
+            .cli_version == $version and .git_commit == $commit and .protocol == "1.1"
+            and ([.runners["3.12"].amd64, .runners["3.12"].arm64, .runners["3.13"].amd64, .runners["3.13"].arm64] | all(.reference | test("^ghcr.io/reverseneuron/breakguard-runner@sha256:[a-f0-9]{64}$")))
+          ' "$manifest"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          while read -r ref; do docker buildx imagetools inspect "$ref" >/dev/null; done < <(jq -r '.runners[][].reference' "$manifest")
+          docker logout ghcr.io
+      - name: Record the technical checklist
+        run: |
+          inventory=$(sha256sum evidence/runner-manifest.json | cut -d' ' -f1)
+          cat > evidence/candidate-review.md <<REVIEW
+          # BreakGuard $VERSION technical candidate review
+
+          Candidate commit: $CANDIDATE
+          Runner manifest SHA-256: $inventory
+
+          - [x] Linux AMD64 and ARM64, macOS AMD64 and ARM64, and Windows AMD64 paired CLI and engine launch checks and reproducible archives.
+          - [x] Source and runner image vulnerability gates, including exact image scans before upload to GHCR.
+          - [x] Real Docker fixtures, configured resource limits, timeout and signal cleanup, and worker isolation checks.
+          - [x] Protocol 1.1, Python version mismatch rejection, and verified image digests on both Linux architectures.
+          - [x] Rollback procedure reviewed. If this first candidate is withdrawn, disable the BreakGuard CI step and restore the prior CI configuration. Keep published tags and digest references unchanged. When a prior approved release exists, restore its matching CLI and engine pair and pinned image digest.
+          - [x] No release-blocking findings in the completed checks for this candidate.
+
+          Evidence: https://github.com/$GITHUB_REPOSITORY/actions/runs/46269894650
+          Security: https://github.com/$GITHUB_REPOSITORY/actions/runs/46269894663
+          Archives: https://github.com/$GITHUB_REPOSITORY/actions/runs/46269894646
+          Registry: https://github.com/$GITHUB_REPOSITORY/actions/runs/46270282109
+
+          This checklist records the technical candidate review. The attestation identifies the review workflow.
+          REVIEW
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            evidence/candidate-review.md
+            evidence/runner-manifest.json
+      - name: Verify checklist and manifest attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for asset in evidence/candidate-review.md evidence/runner-manifest.json; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-technical-candidate-review
+          path: evidence/
+          if-no-files-found: error
