@@ -15,7 +15,7 @@ Set `junit_path` on a project when its command writes JUnit XML inside that proj
 PyPI and GitHub acquisition require `allow_network: true` on a cache miss; [acquisition and offline replay](acquisition.md) documents exact pins, cache behavior, credentials, and the public-project test. Python 3.13 requires a runner image labeled `org.breakguard.python=3.13`. Build the pinned image with:
 
 ```sh
-docker build --build-arg PYTHON_BASE=docker.io/library/python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50 --build-arg PYTHON_MINOR=3.13 -t breakguard-runner:py313 runner
+docker build --build-arg PYTHON_MINOR=3.13 -t breakguard-runner:py313 runner
 ```
 
 Set `python: "3.13"` and `runner_image: breakguard-runner:py313` together. Python versions other than 3.12 and 3.13 are rejected. A candidate-only observation under this fixed lock and test plan is evidence of a regression in that context, not proof of causation or general compatibility.

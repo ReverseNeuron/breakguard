@@ -38,12 +38,8 @@ if [[ "$mode" == publish ]]; then
   labels+=(--label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY")
 fi
 for minor in 3.12 3.13; do
-  case "$minor" in
-    3.12) base='docker.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b' ;;
-    3.13) base='docker.io/library/python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50' ;;
-  esac
   tag="$repository:$VERSION-py$minor-$ARCH"
-  docker build --build-arg "PYTHON_BASE=$base" --build-arg "PYTHON_MINOR=$minor" \
+  docker build --build-arg "PYTHON_MINOR=$minor" \
     "${labels[@]}" -t "$tag" runner
   # Exercise the exact built image before publishing it.
   image_id=$(docker image inspect --format '{{.Id}}' "$tag")
