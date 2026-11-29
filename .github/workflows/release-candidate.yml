@@ -1,6 +1,8 @@
 name: Release candidate archives
 
 on:
+  push:
+    branches: [codex/runner-security-review]
   workflow_call:
     inputs:
       version:
@@ -53,7 +55,7 @@ jobs:
           python-version: '3.12'
       - name: Build paired executables
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.1.0-rc.1' }}
         run: |
           mkdir -p release-bin
           go build -trimpath -ldflags "-s -w -X main.toolVersion=$VERSION" -o "release-bin/breakguard$(if [[ $RUNNER_OS == Windows ]]; then echo .exe; fi)" ./cmd/breakguard
@@ -65,7 +67,7 @@ jobs:
           fi
       - name: Launch and package both executables
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.1.0-rc.1' }}
           TARGET: ${{ matrix.target }}
         run: |
           python scripts/package-platform.py --version "$VERSION" --target "$TARGET" --bin-dir release-bin --out-dir dist
@@ -107,7 +109,7 @@ jobs:
           for checksum in *.zip.sha256; do sha256sum -c "$checksum"; done
       - name: Record source dependencies and checksums
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.1.0-rc.1' }}
         run: python3 scripts/release-evidence.py --version "$VERSION" --dist dist
       - uses: actions/upload-artifact@v4
         with:
