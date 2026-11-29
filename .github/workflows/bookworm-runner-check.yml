@@ -1,0 +1,43 @@
+name: Bookworm runner security check
+on:
+  push:
+    branches: [codex/runner-security-review]
+    paths: [.github/workflows/bookworm-runner-check.yml]
+jobs:
+  runner-images:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: '3.12'
+            base: docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+          - python: '3.13'
+            base: docker.io/library/python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned runner
+        env:
+          PYTHON_BASE: ${{ matrix.base }}
+          PYTHON_MINOR: ${{ matrix.python }}
+        run: docker build --build-arg "PYTHON_BASE=$PYTHON_BASE" --build-arg "PYTHON_MINOR=$PYTHON_MINOR" -t breakguard-runner:scan runner
+      - name: Runner image vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: breakguard-runner:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: runner-vulnerabilities.json
+          exit-code: '1'
+      - name: Upload runner vulnerability findings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-vulnerabilities-python-${{ matrix.python }}
+          path: runner-vulnerabilities.json
+          if-no-files-found: error
