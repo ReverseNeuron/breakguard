@@ -46,6 +46,13 @@ jobs:
           ENTRYPOINT ["python", "/opt/breakguard/run.py"]
           DOCKERFILE
           docker build --build-arg "PY_MINOR=$PY_MINOR" -t breakguard-runner:ubuntu-check "$context"
+      - name: Inspect Python inventory in the final filesystem
+        run: |
+          docker run --rm --network none --entrypoint bash breakguard-runner:ubuntu-check -c '
+            find /opt/python -type f \( -iname "*sbom*" -o -iname "*.spdx*" -o -iname "*cyclonedx*" -o -iname "*.whl" \)
+            grep -rlE "setuptools[@:/_-]70\.3\.0" /opt/python --include="*.json" --include="*.xml" || test "$?" -eq 1
+            python -m pip show setuptools
+          '
       - name: Run the release security gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
