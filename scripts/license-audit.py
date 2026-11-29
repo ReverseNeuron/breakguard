@@ -35,7 +35,7 @@ def main() -> None:
     root_license = (ROOT / "LICENSE").read_text()
     if not root_license.lstrip().startswith("Apache License\n") or "END OF TERMS AND CONDITIONS" not in root_license:
         raise SystemExit("project Apache-2.0 LICENSE is missing or incomplete")
-    cargo = json.loads(run("cargo", "metadata", "--locked", "--offline", "--format-version", "1"))
+    cargo = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1"))
     entries = []
     for package in cargo["packages"]:
         if package["name"] == "breakguard-engine":
@@ -46,13 +46,13 @@ def main() -> None:
         if not paths:
             raise SystemExit(f"license text missing for Rust crate {package['name']}")
         entries.append(("Rust crate", package["name"], package["version"], expression, paths))
-    go_lines = run("go", "list", "-m", "-json", "all")
+    go_lines = run("go", "mod", "download", "-json", "all")
     decoder = json.JSONDecoder()
     while go_lines:
         module, length = decoder.raw_decode(go_lines)
         go_lines = go_lines[length:].lstrip()
-        if module["Path"] == "github.com/breakguard/breakguard":
-            continue
+        if module.get("Error") or not module.get("Dir"):
+            raise SystemExit(f"could not load Go module license: {module['Path']}")
         expression = GO_LICENSES.get(module["Path"])
         if expression is None:
             raise SystemExit(f"unreviewed Go module: {module['Path']}")
