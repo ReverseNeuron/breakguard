@@ -5,32 +5,58 @@ on:
     paths: [.github/workflows/ubuntu-runtime-check.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
   scan:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - minor: '3.12'
             version: '3.12.16'
+            os: ubuntu-24.04
+            arch: amd64
+            target: x86_64
             digest: 7e1adaea26c959d13aa1120be1ae62a1ea1bb52adcb382679fffe9217e22adff
           - minor: '3.13'
             version: '3.13.18'
+            os: ubuntu-24.04
+            arch: amd64
+            target: x86_64
             digest: b56ceb4fc1d8f0c49b7bd4dc91cd176bad7b86a88b9fc509bae6b10b3ee36692
+          - minor: '3.12'
+            version: '3.12.16'
+            os: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64
+            digest: 518e24b37e356775d82d5609cd9d48e27e211381a39ae416381ba696bf76c25c
+          - minor: '3.13'
+            version: '3.13.18'
+            os: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64
+            digest: 300d388cef58ff23f101e1a41512dc51db9adae136b138c61af9ae1b1d9703a7
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46267732171
+          name: archive-linux-${{ matrix.arch }}
+          path: dist
       - name: Build pinned Ubuntu prototype
         env:
+          PY_ARCH: ${{ matrix.target }}
           PY_VER: ${{ matrix.version }}
           PY_HASH: ${{ matrix.digest }}
           PY_MINOR: ${{ matrix.minor }}
         run: |
           context="$RUNNER_TEMP/runner-context"
           mkdir "$context"
-          curl -fsSL --retry 3 --max-time 100 "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-${PY_VER}%2B20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz" -o "$context/python.tar.gz"
+          curl -fsSL --retry 3 --max-time 100 "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-${PY_VER}%2B20261124-${PY_ARCH}-unknown-linux-gnu-install_only_stripped.tar.gz" -o "$context/python.tar.gz"
           (cd "$context" && printf '%s  python.tar.gz\n' "$PY_HASH" | sha256sum -c)
           cp runner/build-requirements.txt runner/run.py "$context/"
           cat > "$context/Dockerfile" <<'DOCKERFILE'
@@ -46,7 +72,28 @@ jobs:
           ENTRYPOINT ["python", "/opt/breakguard/run.py"]
           DOCKERFILE
           docker build --build-arg "PY_MINOR=$PY_MINOR" -t breakguard-runner:ubuntu-check "$context"
+      - name: Check packaged regression and Python mismatch
+        env:
+          PY_MINOR: ${{ matrix.minor }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bundle="breakguard-0.1.0-rc.1-linux-$ARCH"
+          (cd dist && sha256sum -c "$bundle.zip.sha256" && unzip -q "$bundle.zip")
+          chmod +x "dist/$bundle/breakguard" "dist/$bundle/breakguard-engine"
+          python3 fixtures/build.py
+          if [[ "$PY_MINOR" == 3.12 ]]; then other=3.13; else other=3.12; fi
+          sed -e "s/^python:.*/python: \"$other\"/" -e 's/^runner_image:.*/runner_image: breakguard-runner:ubuntu-check/' fixtures/regression.yaml > fixtures/ubuntu-check.yaml
+          code=0
+          "dist/$bundle/breakguard" validate --config fixtures/ubuntu-check.yaml > mismatch.log 2>&1 || code=$?
+          test "$code" -eq 3
+          grep -F "runner image uses Python $PY_MINOR but plan requests $other" mismatch.log
+          sed -i "s/^python:.*/python: \"$PY_MINOR\"/" fixtures/ubuntu-check.yaml
+          code=0
+          "dist/$bundle/breakguard" compare --config fixtures/ubuntu-check.yaml --json report.json || code=$?
+          test "$code" -eq 1
+          python3 -c 'import json; d=json.load(open("report.json")); assert [d[k]["phases"][-1]["status"] for k in ("baseline","candidate")] == ["passed","failed"]'
       - name: Run the release security gate
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           version: v0.76.2
@@ -85,6 +132,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: ubuntu-${{ matrix.minor }}
-          path: ubuntu-vulnerabilities.json
+          name: ubuntu-${{ matrix.minor }}-${{ matrix.arch }}
+          path: |
+            ubuntu-vulnerabilities.json
+            report.json
           if-no-files-found: error
