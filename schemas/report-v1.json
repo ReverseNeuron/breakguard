@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "tool_version", "project", "package", "python", "identity", "command", "baseline", "candidate", "analysis"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "tool_version": {"type": "string"},
+    "project": {"type": "string"},
+    "package": {"type": "string"},
+    "python": {"type": "string"},
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_sha256", "baseline_sha256", "candidate_sha256", "lock_sha256", "wheelhouse_sha256", "command_sha256", "runner_image"],
+      "properties": {
+        "project_sha256": {"$ref": "#/$defs/digest"},
+        "project_repo": {"type": "string"},
+        "project_commit": {"type": "string", "pattern": "^[a-fA-F0-9]{40}$"},
+        "project_archive_sha256": {"$ref": "#/$defs/digest"},
+        "baseline_sha256": {"$ref": "#/$defs/digest"},
+        "candidate_sha256": {"$ref": "#/$defs/digest"},
+        "lock_sha256": {"$ref": "#/$defs/digest"},
+        "wheelhouse_sha256": {"$ref": "#/$defs/digest"},
+        "command_sha256": {"$ref": "#/$defs/digest"},
+        "runner_image": {"type": "string"}
+      }
+    },
+    "command": {"type": "array", "items": {"type": "string"}},
+    "baseline": {"$ref": "#/$defs/run"},
+    "candidate": {"$ref": "#/$defs/run"},
+    "analysis": {"$ref": "#/$defs/analysis"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "run": {"type": "object", "required": ["phases", "context"], "properties": {
+      "phases": {"type": "array", "items": {"type": "object", "required": ["name", "status", "exit_code", "stdout", "stderr", "duration_ms"]}},
+      "context": {"type": "object", "additionalProperties": false,
+        "required": ["project_sha256", "lock_sha256", "wheelhouse_sha256", "command_sha256", "target_sha256", "runner_image", "python", "limits", "container_name"],
+        "properties": {
+          "project_sha256": {"$ref": "#/$defs/digest"}, "lock_sha256": {"$ref": "#/$defs/digest"},
+          "wheelhouse_sha256": {"$ref": "#/$defs/digest"}, "command_sha256": {"$ref": "#/$defs/digest"},
+          "target_sha256": {"$ref": "#/$defs/digest"}, "runner_image": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+          "python": {"const": "3.12"}, "container_name": {"type": "string", "pattern": "^breakguard-[a-f0-9]{16}$"},
+          "limits": {"type": "object", "additionalProperties": false,
+            "required": ["timeout_seconds", "memory_mb", "pids", "scratch_mb", "output_bytes"],
+            "properties": {
+              "timeout_seconds": {"type": "integer", "minimum": 1}, "memory_mb": {"type": "integer", "minimum": 128},
+              "pids": {"type": "integer", "minimum": 16}, "scratch_mb": {"type": "integer", "minimum": 64},
+              "output_bytes": {"type": "integer", "minimum": 1024}
+            }}
+        }}
+    }},
+    "analysis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol_version", "classification", "complete", "findings", "coverage"],
+      "properties": {
+        "protocol_version": {"const": "1.1"},
+        "classification": {"enum": ["regression", "no_regression_detected", "inconclusive", "improvement"]},
+        "complete": {"type": "boolean"},
+        "findings": {"type": "array", "items": {"type": "object", "required": ["rule_id", "severity", "stage", "fingerprint", "message"], "properties": {"fingerprint": {"$ref": "#/$defs/digest"}}}},
+        "coverage": {"type": "object", "required": ["mode", "test_count", "note"], "properties": {"mode": {"enum": ["command", "junit"]}, "test_count": {"type": ["integer", "null"]}, "note": {"type": "string"}, "passed": {"type": "integer"}, "failed": {"type": "integer"}, "skipped": {"type": "integer"}}}
+      }
+    }
+  }
+}

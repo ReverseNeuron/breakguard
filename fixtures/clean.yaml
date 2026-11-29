@@ -1,0 +1,18 @@
+schema_version: 1
+package: demo-lib
+python: "3.12"
+baseline_wheel: wheelhouse/demo_lib-1.0.0-py3-none-any.whl
+candidate_wheel: wheelhouse/demo_lib-2.0.1-py3-none-any.whl
+wheelhouse: wheelhouse
+lock: requirements.lock
+runner_image: breakguard-runner:dev
+projects:
+  - name: downstream-fixture
+    local_path: project
+    command: [python, -m, unittest, discover, -s, tests]
+limits:
+  timeout_seconds: 60
+  memory_mb: 512
+  pids: 64
+  scratch_mb: 256
+  output_bytes: 65536

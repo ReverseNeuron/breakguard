@@ -1,0 +1,7 @@
+# Architecture
+
+The Go CLI parses and validates a plan, optionally acquires digest-pinned PyPI wheels and full-commit GitHub archives into verified local caches, then snapshots projects and wheels into private staging areas, checks digests again before each worker, and queues project/side/attempt jobs under a global worker cap. Each container installs the same pinned non-target dependencies and downstream project; only the target wheel differs between sides. The container executes the configured argv command and returns observed installation, dependency-check, test, and optional JUnit outcomes.
+
+Go sends a versioned JSON request to the Rust engine on stdin. Rust classifies candidate-only and pre-existing case failures, improvements, missing cases, command-only outcomes, and disagreement between confirmation attempts, then returns deterministic rule IDs and fingerprints on stdout. Go writes a versioned JSON report and terminal summary. The current protocol is `1.1`; the engine also accepts `1.0` requests without structured evidence.
+
+JUnit evidence is parsed inside the restricted worker and compared by project, suite, class, and test name. A missing or zero-test inventory prevents a clean result. With no JUnit file configured, Rust falls back to command-level comparison and reports unknown per-test coverage. Both-fail command outcomes remain inconclusive without matched case evidence. A confirmation mismatch is inconclusive even if one attempt observed a candidate-only failure; all attempts remain in the report.

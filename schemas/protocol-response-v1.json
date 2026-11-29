@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://breakguard.dev/schemas/protocol-response-v1.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["protocol_version", "classification", "complete", "findings", "coverage"],
+  "properties": {
+    "protocol_version": {"const": "1.1"},
+    "classification": {"enum": ["regression", "no_regression_detected", "inconclusive", "improvement"]},
+    "complete": {"type": "boolean"},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "test_count", "note"],
+      "properties": {
+        "mode": {"enum": ["command", "junit"]},
+        "test_count": {"type": ["null", "integer"], "minimum": 0},
+        "note": {"type": "string"},
+        "passed": {"type": "integer", "minimum": 0}, "failed": {"type": "integer", "minimum": 0}, "skipped": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rule_id", "severity", "stage", "fingerprint", "message"],
+      "properties": {
+        "rule_id": {"type": "string"},
+        "severity": {"type": "string"},
+        "stage": {"type": "string"},
+        "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "message": {"type": "string"}
+      }
+    }
+  }
+}

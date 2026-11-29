@@ -1,0 +1,17 @@
+name: Feature request
+description: Describe a downstream comparison use case
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case
+      description: Which package and downstream workflow would this help?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Current limitation
+      description: Describe the failed or cumbersome step and the result you need.
+    validations:
+      required: true

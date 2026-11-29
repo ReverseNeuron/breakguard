@@ -1,0 +1,53 @@
+name: BreakGuard comparison example
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The event commit is the immutable BreakGuard source version for this run.
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+      - name: Build pinned BreakGuard source and runner
+        run: |
+          python3 fixtures/build.py
+          cargo build --workspace --locked
+          mkdir -p bin
+          go build -o bin/breakguard ./cmd/breakguard
+          cp target/debug/breakguard-engine bin/breakguard-engine
+          # runner/Dockerfile pins its Python base by SHA-256.
+          docker build -t breakguard-runner:dev runner
+          echo "BreakGuard source: $GITHUB_SHA"
+          docker image inspect --format 'Runner image: {{.Id}}' breakguard-runner:dev
+      - name: Compare baseline and candidate
+        run: sh examples/github-actions/compare.sh
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: breakguard-report
+          path: artifacts/
+          if-no-files-found: warn
+      - name: Apply BreakGuard exit policy
+        if: always()
+        run: |
+          test -f artifacts/breakguard-exit-code.txt || { echo 'Comparison did not run'; exit 1; }
+          code=$(cat artifacts/breakguard-exit-code.txt)
+          case "$code" in
+            0) echo 'No regression detected by configured tests' ;;
+            1) echo 'Candidate-only regression observed'; exit 1 ;;
+            2) echo 'Invalid comparison input'; exit 1 ;;
+            3) echo 'Comparison infrastructure failed'; exit 1 ;;
+            4) echo 'Comparison was inconclusive'; exit 1 ;;
+            130) echo 'Comparison was cancelled'; exit 1 ;;
+            *) echo "Unknown BreakGuard exit code: $code"; exit 1 ;;
+          esac

@@ -1,0 +1,11 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "breakguard-downstream-fixture"
+version = "1.0.0"
+dependencies = ["demo-lib>=1.0.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

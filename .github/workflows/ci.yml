@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  unit-and-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.8
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install jsonschema
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: cargo test --workspace --locked
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: python tests/schema.py
+
+  docker-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.8
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install jsonschema
+      - name: Build binaries and runner
+        run: |
+          python fixtures/build.py
+          cargo build --workspace --locked
+          mkdir -p bin
+          go build -o bin/breakguard ./cmd/breakguard
+          cp target/debug/breakguard-engine bin/breakguard-engine
+          docker build -t breakguard-runner:dev runner
+      - name: Run real Docker workflows
+        run: |
+          python tests/integration.py
+          python tests/multi_integration.py
+          python tests/multi_cancel.py
+          python tests/junit_integration.py
+          python tests/confirmation.py
+          python tests/report_hardening.py
+          python tests/isolation_extended.py
+          python tests/public_github_integration.py

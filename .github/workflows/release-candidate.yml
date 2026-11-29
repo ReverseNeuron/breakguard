@@ -1,0 +1,115 @@
+name: Release candidate archives
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version without a leading v, for example 0.1.0-rc.1
+        required: true
+        type: string
+
+jobs:
+  package:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-amd64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+          - runner: macos-15-intel
+            target: darwin-amd64
+          - runner: macos-latest
+            target: darwin-arm64
+          - runner: windows-2022
+            target: windows-amd64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.8
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build paired executables
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p release-bin
+          go build -trimpath -ldflags "-s -w -X main.toolVersion=$VERSION" -o "release-bin/breakguard$(if [[ $RUNNER_OS == Windows ]]; then echo .exe; fi)" ./cmd/breakguard
+          cargo build --release --locked --workspace
+          if [[ $RUNNER_OS == Windows ]]; then
+            cp target/release/breakguard-engine.exe release-bin/
+          else
+            cp target/release/breakguard-engine release-bin/
+          fi
+      - name: Launch and package both executables
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          python scripts/package-platform.py --version "$VERSION" --target "$TARGET" --bin-dir release-bin --out-dir dist
+          python scripts/package-platform.py --version "$VERSION" --target "$TARGET" --bin-dir release-bin --out-dir repeat-dist
+          cmp "dist/breakguard-$VERSION-$TARGET.zip" "repeat-dist/breakguard-$VERSION-$TARGET.zip"
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.8
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - name: Check all five archives
+        run: |
+          cd dist
+          test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 5
+          for checksum in *.zip.sha256; do sha256sum -c "$checksum"; done
+      - name: Record source dependencies and checksums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/release-evidence.py --version "$VERSION" --dist dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-bundle
+          path: dist/*

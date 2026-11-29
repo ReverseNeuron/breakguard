@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/breakguard-engine"]
+resolver = "2"

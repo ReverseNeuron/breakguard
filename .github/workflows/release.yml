@@ -1,0 +1,135 @@
+name: Immutable release
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  security:
+    uses: ./.github/workflows/security.yml
+
+  candidate:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    uses: ./.github/workflows/release-candidate.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  preflight:
+    needs: [ci, security, candidate]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Validate semantic tag and source commit
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          test "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$(git rev-parse HEAD)"
+      - name: Require immutable releases to be enabled
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_ADMIN_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq .enabled)" = true
+      - name: Check release does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release already exists: $VERSION" >&2
+            exit 1
+          fi
+
+  runners:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-linux-${{ matrix.arch }}
+          path: dist
+      - name: Test and publish pinned Python runners
+        env:
+          VERSION: ${{ github.ref_name }}
+          ARCH: ${{ matrix.arch }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-runners.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-digests-${{ matrix.arch }}
+          path: runner-records/*.json
+          if-no-files-found: error
+
+  publish:
+    needs: runners
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate-bundle
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: runner-digests-*
+          merge-multiple: true
+          path: runner-records
+      - name: Assemble release runner manifest
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: python3 scripts/release-runner-manifest.py "$VERSION" runner-records dist/runner-manifest.json
+      - name: Verify all candidate archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 5
+          for checksum in *.zip.sha256; do sha256sum -c "$checksum"; done
+          for archive in *.zip; do gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"; done
+      - name: Publish with all assets attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release already exists: $VERSION" >&2
+            exit 1
+          fi
+          gh release create "$VERSION" dist/* --draft --verify-tag --generate-notes
+          gh release edit "$VERSION" --draft=false
+          gh release verify "$VERSION"
